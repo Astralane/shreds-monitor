@@ -15,9 +15,19 @@ fn default_probe_interval_secs() -> u64 {
 fn default_probe_window() -> usize {
     50
 }
+fn default_traceroute_interval_secs() -> u64 {
+    120
+}
+fn default_traceroute_cycles() -> u32 {
+    5
+}
+fn default_traceroute_max_hops() -> u32 {
+    30
+}
 
 #[derive(Deserialize)]
 pub struct Config {
+    #[serde(default)]
     pub shred_sources: Vec<ShredSourceConfig>,
     #[serde(default)]
     pub grpc_sources: Vec<GrpcSourceConfig>,
@@ -26,6 +36,8 @@ pub struct Config {
     pub slot_settle_secs: u64,
     #[serde(default)]
     pub probe: ProbeConfig,
+    #[serde(default)]
+    pub traceroute: TracerouteConfig,
 }
 
 fn default_rcvbuf_bytes() -> usize {
@@ -70,6 +82,38 @@ pub struct ProbeConfig {
     /// Probe sample window for rolling stats (latest N samples kept per host).
     #[serde(default = "default_probe_window")]
     pub window: usize,
+}
+
+/// Continuous traceroute (MTR-like). Per-source background task that periodically
+/// performs an unprivileged UDP+IP_RECVERR traceroute, recording per-hop avg/best/
+/// worst RTT and packet loss. Linux-only; on other targets the task is a no-op.
+/// Results are dumped to `samples/mtr_history.csv` and `mtr_summary.txt` in the
+/// run zip.
+#[derive(Deserialize, Clone)]
+pub struct TracerouteConfig {
+    /// Disable traceroute probing entirely. Default: false (on).
+    #[serde(default)]
+    pub disabled: bool,
+    /// Seconds between traceroute runs per source. Default: 120.
+    #[serde(default = "default_traceroute_interval_secs")]
+    pub interval_secs: u64,
+    /// Number of probes per hop per run. Default: 5.
+    #[serde(default = "default_traceroute_cycles")]
+    pub cycles: u32,
+    /// Maximum hop count. Default: 30.
+    #[serde(default = "default_traceroute_max_hops")]
+    pub max_hops: u32,
+}
+
+impl Default for TracerouteConfig {
+    fn default() -> Self {
+        Self {
+            disabled: false,
+            interval_secs: default_traceroute_interval_secs(),
+            cycles: default_traceroute_cycles(),
+            max_hops: default_traceroute_max_hops(),
+        }
+    }
 }
 
 impl Config {

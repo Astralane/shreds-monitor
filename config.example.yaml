@@ -16,12 +16,28 @@
 
 slot_settle_secs: 1
 
-# Probe RTT to each source's host once every `interval_secs`. Uses the system
-# `ping` binary (no special caps needed). Set `disabled: true` to skip.
+# Probe RTT to each source's host once every `interval_secs`. Shells out to the
+# system `ping` binary (one `ping -c 1 -W 1 <host>` per source per tick). Set
+# `disabled: true` to skip. If `ping` is not installed on PATH, every probe
+# silently records as a failure.
 probe:
   disabled: false
-  interval_secs: 2
-  window: 50
+  interval_secs: 2     # seconds between probes per host
+  window: 50           # rolling sample window per host (for TUI avg/jitter)
+
+# Continuous traceroute via the system `mtr` binary. Each `interval_secs`,
+# for each source, runs:
+#   mtr --report --report-cycles=<cycles> --max-ttl=<max_hops> --json -- <host>
+# and parses the JSON. Results go to `mtr_summary.txt` and `samples/mtr_history.csv`
+# in the run zip. Live TUI is unaffected. If `mtr` is not installed on PATH the
+# monitor logs a warning at startup and skips this metric (all other metrics still
+# work). Install: `apt install mtr-tiny` (Debian/Ubuntu) or `dnf install mtr`
+# (Fedora/RHEL).
+traceroute:
+  disabled: false
+  interval_secs: 120     # seconds between runs per source
+  cycles: 5              # probes per hop per run
+  max_hops: 30
 
 shred_sources:
   - name: "astralane-prod"
@@ -40,3 +56,7 @@ grpc_sources:
     url: "https://your-endpoint.example.com"
     x_token: "REPLACE_ME"
     commitment: "processed"   # processed | confirmed | finalized
+    # `probe_host` defaults to the hostname parsed from `url` above. Set
+    # explicitly only if you want ping/traceroute to target a different IP
+    # (e.g. a CDN edge vs the gRPC L7 endpoint).
+    # probe_host: "1.2.3.4"

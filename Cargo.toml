@@ -44,6 +44,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 bs58 = "0.5"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
+
 [build-dependencies]
 tonic-prost-build = "~0.14.0"
 protoc-bin-vendored = "3"

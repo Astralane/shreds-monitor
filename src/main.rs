@@ -6,6 +6,7 @@ mod proto;
 mod receiver;
 mod report;
 mod stats;
+mod traceroute;
 mod tui;
 mod yellowstone_client;
 
@@ -113,6 +114,14 @@ async fn main() -> Result<()> {
         let cancel_clone = cancel.clone();
         let interval = std::time::Duration::from_secs(cfg.probe.interval_secs.max(1));
         let h = tokio::spawn(prober::run_prober(stats, interval, cancel_clone));
+        handles.push(h);
+    }
+
+    if !cfg.traceroute.disabled {
+        let stats = Arc::clone(&stats);
+        let cancel_clone = cancel.clone();
+        let trcfg = cfg.traceroute.clone();
+        let h = tokio::spawn(traceroute::run_traceroute_loop(stats, trcfg, cancel_clone));
         handles.push(h);
     }
 

@@ -58,6 +58,8 @@ pub fn write_zip_report(
         "samples/grpc_server_lag.csv",
         grpc_server_lag_csv(&s).as_bytes(),
     )?;
+    put("samples/mtr_history.csv", mtr_history_csv(&s).as_bytes())?;
+    put("mtr_summary.txt", mtr_summary_text(&s).as_bytes())?;
     put("run.json", run_json(&s, &now_wall, &started_wall, duration_s)?.as_bytes())?;
 
     zip.finish().context("finalize zip")?;
@@ -107,6 +109,8 @@ Files:
   samples/deshred_history.csv  Every per-batch deshred-latency sample (UDP sources only).
   samples/rate_history.csv  1 Hz packets-per-second sample per source.
   samples/grpc_server_lag.csv  Per-tx delta between gRPC `created_at` and our recv (gRPC sources only).
+  samples/mtr_history.csv   Every traceroute/mtr hop row (one row per hop per snapshot).
+  mtr_summary.txt           Latest traceroute snapshot per source, pretty-printed.
 
 t0 wallclock (ms since unix epoch): {t0}
 ",
@@ -416,6 +420,77 @@ fn grpc_server_lag_csv(s: &StatsRegistry) -> String {
     out
 }
 
+fn fmt_opt_f(v: Option<f64>) -> String {
+    match v {
+        Some(x) => format!("{x:.3}"),
+        None => "".into(),
+    }
+}
+
+fn mtr_history_csv(s: &StatsRegistry) -> String {
+    let mut out = String::new();
+    out.push_str("source,wallclock_ms,backend,target,hop_idx,hop_host,sent,loss_pct,avg_ms,best_ms,worst_ms,stddev_ms\n");
+    for (i, name) in s.source_names.iter().enumerate() {
+        for snap in &s.per_source[i].mtr_history {
+            for hop in &snap.hops {
+                out.push_str(&format!(
+                    "{name},{ms},{backend},{target},{idx},{host},{sent},{loss:.2},{avg},{best},{worst},{stddev}\n",
+                    ms = snap.wallclock_ms,
+                    backend = snap.backend,
+                    target = snap.target_host,
+                    idx = hop.idx,
+                    host = hop.host,
+                    sent = hop.sent,
+                    loss = hop.loss_pct,
+                    avg = fmt_opt_f(hop.avg_ms),
+                    best = fmt_opt_f(hop.best_ms),
+                    worst = fmt_opt_f(hop.worst_ms),
+                    stddev = fmt_opt_f(hop.stddev_ms),
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn mtr_summary_text(s: &StatsRegistry) -> String {
+    let mut out = String::new();
+    for (i, name) in s.source_names.iter().enumerate() {
+        let history = &s.per_source[i].mtr_history;
+        let Some(latest) = history.last() else {
+            continue;
+        };
+        out.push_str(&format!(
+            "== {name} (backend={}, target={}, runs={}, latest at wallclock_ms={}) ==\n",
+            latest.backend,
+            latest.target_host,
+            history.len(),
+            latest.wallclock_ms,
+        ));
+        out.push_str(
+            "  hop  host                                       sent   loss%      avg(ms)     best(ms)    worst(ms)   stddev(ms)\n",
+        );
+        for hop in &latest.hops {
+            out.push_str(&format!(
+                "  {idx:>3}  {host:<40}  {sent:>4}  {loss:>5.1}%  {avg:>10}  {best:>10}  {worst:>10}  {stddev:>10}\n",
+                idx = hop.idx,
+                host = hop.host,
+                sent = hop.sent,
+                loss = hop.loss_pct,
+                avg = fmt_opt_f(hop.avg_ms),
+                best = fmt_opt_f(hop.best_ms),
+                worst = fmt_opt_f(hop.worst_ms),
+                stddev = fmt_opt_f(hop.stddev_ms),
+            ));
+        }
+        out.push('\n');
+    }
+    if out.is_empty() {
+        out.push_str("(no traceroute snapshots collected — backend missing or first interval has not elapsed)\n");
+    }
+    out
+}
+
 fn run_json(
     s: &StatsRegistry,
     end: &chrono::DateTime<chrono::Local>,
@@ -488,6 +563,22 @@ fn run_json(
             }),
         );
         m.insert("current_pps".into(), json!(s.current_pps(i)));
+        let mtr_hist = &s.per_source[i].mtr_history;
+        let latest_hop_count = mtr_hist.last().map(|s| s.hops.len()).unwrap_or(0);
+        let latest_target_rtt = mtr_hist
+            .last()
+            .and_then(|snap| snap.hops.last())
+            .and_then(|h| h.avg_ms);
+        m.insert(
+            "traceroute".into(),
+            json!({
+                "snapshots": mtr_hist.len(),
+                "latest_backend": mtr_hist.last().map(|s| s.backend.clone()),
+                "latest_target_host": mtr_hist.last().map(|s| s.target_host.clone()),
+                "latest_hop_count": latest_hop_count,
+                "latest_target_rtt_ms": latest_target_rtt,
+            }),
+        );
         let srv = s.grpc_server_lag_summary(i);
         m.insert(
             "grpc_server_lag".into(),

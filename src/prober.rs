@@ -1,12 +1,17 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 use crate::stats::StatsRegistry;
 
-/// One-shot OS ping (`ping -c 1 -W 1 <host>`), parses microseconds from the
-/// `time=X.Y ms` field. Returns None on any failure.
+/// One-shot OS ping (`ping -n -c 1 -W 1 <host>`). Returns microseconds parsed
+/// from the `time=X.Y ms` field, or None on any failure (host not in PATH,
+/// firewall, missing PTR, non-zero exit).
+///
+/// Requires the system `ping` binary to be installed and on PATH. On Debian/
+/// Ubuntu it ships in `iputils-ping`; on Fedora/RHEL it is in `iputils`.
 pub async fn ping_once(host: &str) -> Option<u64> {
     let out = Command::new("ping")
         .args(["-n", "-c", "1", "-W", "1", host])
@@ -24,8 +29,6 @@ pub async fn ping_once(host: &str) -> Option<u64> {
     Some((val * 1000.0).round() as u64)
 }
 
-/// Background prober: every `interval` seconds, for each source whose
-/// probe_host is known, fires a single ping in parallel and records the RTT.
 pub async fn run_prober(
     stats: Arc<Mutex<StatsRegistry>>,
     interval: Duration,
@@ -35,8 +38,6 @@ pub async fn run_prober(
         if cancel.is_cancelled() {
             break;
         }
-
-        // Snapshot (source_id, host) pairs under lock, then release before pinging.
         let targets: Vec<(usize, String)> = {
             let s = stats.lock().unwrap();
             s.per_source
@@ -45,7 +46,6 @@ pub async fn run_prober(
                 .filter_map(|(i, ps)| ps.probe_host.clone().map(|h| (i, h)))
                 .collect()
         };
-
         let futs: Vec<_> = targets
             .into_iter()
             .map(|(sid, host)| {
@@ -59,7 +59,6 @@ pub async fn run_prober(
         for f in futs {
             let _ = f.await;
         }
-
         tokio::select! {
             _ = tokio::time::sleep(interval) => {}
             _ = cancel.cancelled() => break,

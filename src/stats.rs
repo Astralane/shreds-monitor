@@ -66,6 +66,28 @@ pub struct SourceStats {
     /// Per-source delay between gRPC server-stamped `created_at` and our recv time, µs.
     /// Only populated for gRPC sources.
     pub grpc_server_lag_history: Vec<(u64, i64)>,
+    /// Traceroute snapshots; one entry per `mtr`/`traceroute` run.
+    pub mtr_history: Vec<MtrSnapshot>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MtrSnapshot {
+    pub wallclock_ms: u64,
+    pub backend: String,
+    pub target_host: String,
+    pub hops: Vec<MtrHop>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MtrHop {
+    pub idx: u32,
+    pub host: String,
+    pub sent: u32,
+    pub loss_pct: f64,
+    pub avg_ms: Option<f64>,
+    pub best_ms: Option<f64>,
+    pub worst_ms: Option<f64>,
+    pub stddev_ms: Option<f64>,
 }
 
 impl StatsRegistry {
@@ -197,6 +219,10 @@ impl StatsRegistry {
         if self.per_source[source_id].probe_host.is_none() {
             self.per_source[source_id].probe_host = Some(host);
         }
+    }
+
+    pub fn record_mtr_snapshot(&mut self, source_id: usize, snap: MtrSnapshot) {
+        self.per_source[source_id].mtr_history.push(snap);
     }
 
     /// Sample current packet counter; produces a rolling PPS row. Call ~1/s from the prober.
