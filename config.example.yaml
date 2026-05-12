@@ -1,0 +1,42 @@
+# shreds-monitor — minimal config.
+#
+# - One UDP shred source ("astralane-prod"): the local UDP port your
+#   shred provider is forwarding raw Solana shreds to.
+# - One yellowstone-grpc source ("triton-or-helius"): any provider that
+#   speaks the standard yellowstone-grpc protocol (Triton, Helius LaserStream,
+#   self-hosted yellowstone-grpc plugin on top of agave/firedancer).
+#
+# The monitor compares them in two views:
+#   - Shred-index level: per (slot, data_shred_index), who saw it first.
+#     Only meaningful when you have multiple UDP shred sources to compare.
+#   - Signature level: per Solana primary signature (signatures[0]), who
+#     saw the transaction first — shreds (after deshredding) vs gRPC.
+#
+# All measurements are recorded into a `.zip` bundle on exit. See README.md.
+
+slot_settle_secs: 1
+
+# Probe RTT to each source's host once every `interval_secs`. Uses the system
+# `ping` binary (no special caps needed). Set `disabled: true` to skip.
+probe:
+  disabled: false
+  interval_secs: 2
+  window: 50
+
+shred_sources:
+  - name: "astralane-prod"
+    udp_port: 10105
+    # `probe_host` is auto-detected from the src IP of the first UDP packet.
+    # Set it explicitly if your provider sends from many IPs and you want to
+    # ping a specific edge.
+    # probe_host: "1.2.3.4"
+    #
+    # SO_RCVBUF size in bytes (kernel will silently clamp to net.core.rmem_max).
+    # Default 64 MiB is plenty for typical Solana mainnet shred rates.
+    # rcvbuf_bytes: 67108864
+
+grpc_sources:
+  - name: "triton-or-helius"
+    url: "https://your-endpoint.example.com"
+    x_token: "REPLACE_ME"
+    commitment: "processed"   # processed | confirmed | finalized

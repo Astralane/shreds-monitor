@@ -1,0 +1,57 @@
+[package]
+name = "shreds-monitor"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Live latency / loss comparison of Solana shred (UDP) and yellowstone-grpc sources."
+repository = "https://github.com/BCH-labs/shreds-monitor"
+
+[dependencies]
+# Shred decoding — same pin used by the original astralane shreds-hub workspace.
+solana-ledger = { git = "https://github.com/nuel77/agave", branch = "xdp-read-dev", features = ["agave-unstable-api"] }
+solana-entry = { git = "https://github.com/nuel77/agave", branch = "xdp-read-dev" }
+wincode = "0.2.5"
+
+# Async runtime + UDP socket tuning.
+tokio = { version = "1.40", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "signal", "time", "net", "process"] }
+tokio-util = "0.7"
+tokio-stream = "0.1"
+socket2 = { version = "0.5", features = ["all"] }
+futures = "0.3"
+futures-util = "0.3"
+
+# gRPC client (yellowstone-grpc compatible).
+tonic = { version = "~0.14.2", features = ["tls-native-roots"] }
+tonic-prost = "~0.14.0"
+prost = "0.14"
+prost-types = "0.14"
+bytes = "1"
+thiserror = "1"
+
+# Config / CLI / serialization.
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+serde_json = "1"
+anyhow = "1"
+
+# Observability / UI / encoding.
+ratatui = "0.28"
+crossterm = "0.28"
+chrono = "0.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+bs58 = "0.5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+tonic-prost-build = "~0.14.0"
+protoc-bin-vendored = "3"
+
+[[bin]]
+name = "shreds-monitor"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

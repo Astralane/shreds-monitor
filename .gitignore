@@ -1,0 +1,5 @@
+/target
+Cargo.lock
+*.zip
+config.yaml
+.env
